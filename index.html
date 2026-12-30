@@ -48,6 +48,12 @@ footer button{min-height:60px}
 <h2>Set list<button id="edit" style="width:auto">Editar</button></h2>
 <div id="list" style="display:grid;gap:8px"></div>
 <small id="msg" role="status"></small>
+<button id="gbtn">Buscar no Drive</button>
+<div id="glist" style="display:grid;gap:6px"></div>
+<details id="gcfg"><summary>Configurar Google Drive</summary>
+<input id="gkey" type="text" placeholder="Chave de API" autocapitalize="off" autocorrect="off">
+<input id="gfolder" type="text" placeholder="Link da pasta do Drive" autocapitalize="off" autocorrect="off">
+</details>
 <input id="file" type="file" accept="audio/*,.mp3,.m4a,.wav" aria-label="Escolher música">
 <small id="now">Nenhuma música escolhida</small>
 <audio id="song" controls playsinline></audio>
@@ -190,6 +196,29 @@ const angle=e=>{const r=$("dial").getBoundingClientRect();return Math.atan2(e.cl
 $("dial").onpointerdown=e=>{ang=angle(e);val=bpm;$("dial").setPointerCapture(e.pointerId)};
 $("dial").onpointermove=e=>{if(ang===null)return;const a=angle(e);val=Math.min(240,Math.max(30,val+((a-ang+540)%360-180)/6));ang=a;setBpm(val)};
 $("dial").onpointerup=$("dial").onpointercancel=()=>ang=null;
+const G="https://www.googleapis.com/drive/v3/files";
+["gkey","gfolder"].forEach(id=>{try{$(id).value=localStorage.getItem(id)||""}catch(e){}
+  $(id).onchange=()=>{try{localStorage.setItem(id,$(id).value.trim())}catch(e){}}});
+const say=t=>$("msg").textContent=t;
+async function gget(u){const r=await fetch(u);if(!r.ok)throw new Error("erro "+r.status);return r}
+$("gbtn").onclick=async()=>{
+  const key=$("gkey").value.trim(),m=$("gfolder").value.match(/[-\w]{20,}/);
+  if(!key||!m){$("gcfg").open=true;say("Preencha a chave e o link da pasta.");return}
+  say("Buscando no Drive...");
+  try{
+    const q=encodeURIComponent(`'${m[0]}' in parents and trashed=false`);
+    const d=await(await gget(`${G}?q=${q}&orderBy=name&pageSize=200&fields=files(id,name,mimeType)&key=${key}`)).json();
+    const fs=d.files.filter(f=>f.mimeType.startsWith("audio/"));
+    say(fs.length?"Toque na música que quer usar.":"Nenhuma música encontrada. Confira o compartilhamento da pasta.");
+    const el=$("glist");el.innerHTML="";
+    fs.forEach(f=>{const b=document.createElement("button");b.textContent=f.name;
+      b.onclick=async()=>{say("Baixando "+f.name+"...");
+        try{const r=await gget(`${G}/${f.id}?alt=media&key=${key}`);
+          use({name:f.name,type:f.mimeType,buf:await r.arrayBuffer()});el.innerHTML="";say("Música pronta. Toque em Gravar música numa posição.")}
+        catch(e){say("Não consegui baixar ("+e.message+").")}};
+      el.appendChild(b)});
+  }catch(e){say("Não consegui acessar o Drive ("+e.message+"). Confira a chave e a pasta.")}
+};
 </script>
 </body>
 </html>
