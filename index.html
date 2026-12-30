@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pulso">
+<title>Pulso</title>
+<meta name="claude:search" content="Metrônomo com tocador de música para celular. Ajuste o BPM, use tap tempo, escolha ritmos como clave son, rumba e bossa, toque um arquivo de áudio junto e salve uma set list.">
+<style>
+:root{--bg:#333;--card:#444;--ink:#fff;--mut:#b4b4b4;--hi:#55c3a6;--line:#5a5a5a;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:16px "Avenir Next",-apple-system,sans-serif;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+main{max-width:420px;margin:auto;padding:12px 12px calc(190px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+button,select,input[type=text],input[type=file]{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 12px;width:100%}
+input[type=text]{-webkit-user-select:text;user-select:text}
+input[type=range]{width:100%;accent-color:var(--hi);min-height:32px}
+.row{display:flex;gap:8px;align-items:center}
+h2{display:flex;justify-content:space-between;align-items:center;font-size:22px}
+small{display:block;color:var(--mut);text-align:center}
+#grid{display:grid;gap:4px}
+.c{height:34px;min-height:0;padding:0;border-radius:6px;background:#111}
+.c[data-v="1"]{background:linear-gradient(to top,#ddd 45%,#111 45%)}
+.c[data-v="2"]{background:#ddd}
+.c.now{background:var(--hi)}
+.slot{display:flex;gap:8px;align-items:center;background:#111;border-radius:14px;padding:10px;min-height:68px}
+.slot.on{background:#555;color:var(--hi)}
+.slot button{width:auto}
+summary{min-height:44px;line-height:44px;color:var(--hi)}
+details>*{margin-bottom:10px}
+audio{width:100%}
+label{color:var(--mut);font-size:14px}
+#dial{--a:43%;width:220px;height:220px;margin:auto;border-radius:50%;position:relative;touch-action:none;display:grid;place-content:center;background:radial-gradient(closest-side,var(--card) 82%,transparent 83%),conic-gradient(var(--hi) var(--a),var(--line) 0)}
+#knob{position:absolute;inset:0;pointer-events:none}
+#knob::after{content:"";position:absolute;top:0;left:calc(50% - 12px);width:24px;height:24px;border-radius:50%;background:#fff}
+footer{position:fixed;left:0;right:0;bottom:0;background:#222;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));display:grid;gap:8px}
+footer>*{width:100%;max-width:396px;margin:auto}
+footer button{min-height:60px}
+#m,#p{width:80px;flex:none;font-size:22px}
+#bpm{flex:1;text-align:center;font:700 60px/1 "Avenir Next Condensed",sans-serif;font-variant-numeric:tabular-nums}
+#play{background:var(--hi);color:#111;border:0;font-weight:700;font-size:20px}
+</style>
+</head>
+<body>
+<main>
+<h1 style="text-align:center;color:var(--hi);font-size:28px">Pulso</h1>
+<div id="grid"></div>
+<h2>Set list<button id="edit" style="width:auto">Editar</button></h2>
+<div id="list" style="display:grid;gap:8px"></div>
+<small id="msg" role="status"></small>
+<input id="file" type="file" accept="audio/*,.mp3,.m4a,.wav" aria-label="Escolher música">
+<small id="now">Nenhuma música escolhida</small>
+<audio id="song" controls playsinline></audio>
+<details><summary>Ajustes</summary>
+<div id="dial" aria-label="Gire para ajustar o BPM"><div id="knob"></div><span>Gire</span></div>
+<input hidden id="range" type="range" min="30" max="240">
+<div class="row"><select id="pat" aria-label="Ritmo"></select><select id="beats" aria-label="Tempos"></select></div>
+<small>Toque num quadrado: forte, fraco ou pausa</small>
+<div class="row"><select id="snd" aria-label="Som"><option value="0">Bip</option><option value="1">Madeira</option><option value="2">Digital</option></select><input id="vol" type="range" min="0" max="1" step="0.05" value="0.8" aria-label="Volume do metrônomo"></div>
+<div><label for="spd">Velocidade da música: <span id="spdv">100%</span></label><input id="spd" type="range" min="50" max="200" step="5" value="100"></div>
+</details>
+</main>
+<footer>
+<div class="row"><button id="m">−1</button><div id="bpm" aria-label="BPM">120</div><button id="p">+1</button></div>
+<div class="row"><button id="play">Iniciar</button><button id="tap">Toque o tempo</button></div>
+</footer>
+<script>
+const $=id=>document.getElementById(id);
+// [nome, passos por tempo, total de passos (0 = tempos × passos), ataques]
+const P=[["1 por tempo",1],["2 por tempo",2],["3 por tempo",3],["4 por tempo",4],
+["Son 3:2",4,16,[0,3,6,10,12]],["Son 2:3",4,16,[2,4,8,11,14]],
+["Rumba 3:2",4,16,[0,3,7,10,12]],["Rumba 2:3",4,16,[2,4,8,11,15]],
+["Son 3:2 (6/8)",3,12,[0,2,4,7,9]],["Son 2:3 (6/8)",3,12,[1,3,6,8,10]],
+["Rumba 3:2 (6/8)",3,12,[0,2,5,7,9]],["Rumba 2:3 (6/8)",3,12,[1,3,6,8,11]],
+["6/8",3,6,[0,1,2,3,4,5]],["Samba (partido alto)",4,16,[2,5,8,11,13,15]],
+["Bossa",4,16,[0,3,6,10,13]],["Shuffle",3]];
+let bpm=120,pat=0,beats=4,cells=[],on=false,ac,step=0,next=0,timer,queue=[],taps=[],lock;
+
+function setBpm(v){bpm=Math.min(240,Math.max(30,Math.round(v)));$("bpm").textContent=bpm;$("range").value=bpm;
+  const f=(bpm-30)/210;$("dial").style.setProperty("--a",f*100+"%");$("knob").style.transform=`rotate(${f*360}deg)`}
+function build(saved){
+  const [name,spb,len,hits]=P[pat], n=len||beats*spb;
+  $("beats").disabled=!!len;
+  cells=saved&&saved.length===n?saved.slice():Array.from({length:n},(_,i)=>{
+    if(name==="6/8")return i%3?1:2;
+    if(hits)return hits.includes(i)?2:0;
+    if(name==="Shuffle")return i%3===1?0:(i%3?1:2);
+    return i===0?2:(spb===1||i%spb===0?1+(spb>1):1)});
+  const g=$("grid");g.innerHTML="";
+  g.style.gridTemplateColumns=`repeat(${len?(spb===4?8:6):spb*(spb>2?2:4)},1fr)`;
+  cells.forEach((v,i)=>{const b=document.createElement("button");b.className="c";b.dataset.v=v;b.setAttribute("aria-label","Passo "+(i+1));
+    b.onclick=()=>{cells[i]=(cells[i]+2)%3;b.dataset.v=cells[i]};g.appendChild(b)});
+  step=0;
+}
+function click(t,strong){
+  const s=+$("snd").value,o=ac.createOscillator(),g=ac.createGain();
+  o.type=["sine","triangle","square"][s];
+  o.frequency.value=[[1600,1000],[900,620],[2100,1400]][s][strong?0:1];
+  const v=Math.max(.001,$("vol").value*(strong?1:.55)*(s===2?.4:1));
+  g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+.05);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.06);
+}
+function schedule(){
+  if(next<ac.currentTime)next=ac.currentTime+.02;
+  while(next<ac.currentTime+.12){
+    const i=step%cells.length;
+    if(cells[i])click(next,cells[i]===2);
+    queue.push([next,i]);next+=60/bpm/P[pat][1];step=i+1;
+  }
+}
+function draw(){
+  while(queue.length&&queue[0][0]<=ac.currentTime){const i=queue.shift()[1];[...$("grid").children].forEach((c,k)=>c.classList.toggle("now",k===i))}
+  if(on)requestAnimationFrame(draw);
+}
+async function toggle(){
+  on=!on;$("play").textContent=on?"Parar":"Iniciar";
+  if(on){
+    // toca mesmo com a chave lateral no silencioso (iOS 16.4+)
+    try{navigator.audioSession.type="playback"}catch(e){}
+    ac=ac||new(window.AudioContext||window.webkitAudioContext)();
+    ac.resume();step=0;queue=[];next=ac.currentTime+.05;
+    schedule();timer=setInterval(schedule,25);draw();
+    try{lock=await navigator.wakeLock.request("screen")}catch(e){}
+  }else{
+    clearInterval(timer);queue=[];[...$("grid").children].forEach(c=>c.classList.remove("now"));
+    try{lock.release()}catch(e){}
+  }
+}
+P.forEach((p,i)=>$("pat").add(new Option(p[0],i)));
+for(let i=2;i<=8;i++)$("beats").add(new Option(i+" tempos",i));
+$("beats").value=4;
+$("pat").onchange=e=>{pat=+e.target.value;build()};
+$("beats").onchange=e=>{beats=+e.target.value;build()};
+$("range").oninput=e=>setBpm(e.target.value);
+$("m").onclick=()=>setBpm(bpm-1);
+$("p").onclick=()=>setBpm(bpm+1);
+$("play").onclick=()=>{toggle();render()};
+$("tap").onclick=()=>{const t=performance.now();if(t-taps[taps.length-1]>2000)taps=[];taps.push(t);taps=taps.slice(-5);
+  if(taps.length>1)setBpm(60000*(taps.length-1)/(t-taps[0]))};
+
+const song=$("song");
+function speed(){const r=$("spd").value/100;song.preservesPitch=song.webkitPreservesPitch=true;song.defaultPlaybackRate=song.playbackRate=r;$("spdv").textContent=$("spd").value+"%"}
+let cur=null,url;
+function use(f){cur=f;if(url)URL.revokeObjectURL(url);url=null;
+  if(f){url=URL.createObjectURL(new Blob([f.buf],{type:f.type}));song.src=url;speed()}else{song.removeAttribute("src");song.load()}
+  $("now").textContent=f?f.name:"Nenhuma música escolhida"}
+$("file").onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  try{use({name:f.name,type:f.type,buf:await f.arrayBuffer()})}catch(x){$("msg").textContent="Não consegui ler o arquivo. Baixe-o no Drive e escolha de novo."}};
+$("spd").oninput=speed;
+
+const slots=[null,null,null,null,null];
+let db;
+const open=new Promise((ok,no)=>{const q=indexedDB.open("metronomo",1);q.onupgradeneeded=()=>q.result.createObjectStore("s");q.onsuccess=()=>ok(q.result);q.onerror=no});
+function put(i,x){slots[i]=x;render();
+  const fail=()=>$("msg").textContent="Não foi possível guardar no aparelho. A posição vale só até fechar a página.";
+  try{const t=db.transaction("s","readwrite");x?t.objectStore("s").put(x,i):t.objectStore("s").delete(i);t.oncomplete=()=>$("msg").textContent="";t.onabort=fail}catch(e){fail()}}
+let playing=-1,editing=false;
+function stop(){playing=-1;if(on)toggle();song.pause();render()}
+function tocar(i){const x=slots[i];stop();playing=i;
+  if(x.song){use(x.song);song.play().catch(()=>$("msg").textContent="Não consegui tocar essa música.")}else use(null);
+  if(!x.song&&x.bpm){pat=x.pat;beats=x.beats;$("pat").value=pat;$("beats").value=beats;setBpm(x.bpm);build(x.cells);toggle()}
+  render()}
+function render(){
+  const el=$("list");el.innerHTML="";
+  const btn=(t,f)=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;return b};
+  slots.forEach((x,i)=>{const r=document.createElement("div"),t=document.createElement("div");
+    const active=!!x&&playing===i&&(on||!song.paused);
+    r.className="slot"+(active?" on":"");t.style.cssText="flex:1;min-width:0;overflow-wrap:anywhere;font-size:20px";
+    const name=x?x.name||(x.song?x.song.name.replace(/\.[^.]+$/,""):"Posição "+(i+1)):"Vazia";
+    if(x&&editing){const n=document.createElement("input");n.type="text";n.value=name;n.setAttribute("aria-label","Nome da posição "+(i+1));
+      n.onchange=()=>{x.name=n.value.trim();put(i,x)};
+      const d=btn("Apagar",()=>{if(d.textContent==="Apagar"){d.textContent="Confirmar";return}if(playing===i)stop();put(i,null)});
+      r.append(n,d)}
+    else{t.textContent=`${i+1}. ${name}`;
+      const sub=document.createElement("small");sub.style.textAlign="left";
+      if(x){sub.textContent=x.song?"MP3":`${x.bpm} BPM`;t.append(sub)}
+      r.append(t);
+      if(x)r.append(btn(active?"Parar":"Tocar",()=>active?stop():tocar(i)));
+      else r.append(btn("Gravar música",()=>{if(!cur){$("msg").textContent="Escolha uma música antes de gravar.";return}put(i,{bpm:null,song:cur})}),
+        btn("Gravar BPM",()=>put(i,{bpm,pat,beats,cells:cells.slice(),song:null})))}
+    el.appendChild(r)});
+}
+$("edit").onclick=()=>{editing=!editing;$("edit").textContent=editing?"Concluir":"Editar";render()};
+song.onplay=song.onpause=song.onended=()=>render();
+setBpm(120);build();render();
+open.then(d=>{db=d;const s=d.transaction("s").objectStore("s");slots.forEach((_,i)=>{s.get(i).onsuccess=e=>{if(e.target.result){slots[i]=e.target.result;render()}}})})
+  .catch(()=>$("msg").textContent="Este navegador não deixou guardar o set list.");
+let ang=null,val;
+const angle=e=>{const r=$("dial").getBoundingClientRect();return Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)*180/Math.PI};
+$("dial").onpointerdown=e=>{ang=angle(e);val=bpm;$("dial").setPointerCapture(e.pointerId)};
+$("dial").onpointermove=e=>{if(ang===null)return;const a=angle(e);val=Math.min(240,Math.max(30,val+((a-ang+540)%360-180)/6));ang=a;setBpm(val)};
+$("dial").onpointerup=$("dial").onpointercancel=()=>ang=null;
+</script>
+</body>
+</html>
